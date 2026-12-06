@@ -8,6 +8,7 @@ Snap any text — paper, receipts, signboards, billboards — and copy it out as
 
 - Pick or take a photo; the page reads the text with [Tesseract.js](https://tesseract.projectnaptha.com/) (open-source OCR) running entirely in the browser — the photo is never uploaded anywhere.
 - Three photo modes tune the image clean-up before reading: Document (gentle contrast), Signboard / billboard (strong contrast + threshold + upscale for small text), Screenshot (untouched).
+- **v2:** Live camera scan (point the camera, it re-reads every few seconds; "Use this text" freezes the best read), a draggable crop box (the biggest accuracy win for far-away text), dual-pass reads — every scan runs on both the cleaned-up image and the raw photo and keeps the higher-confidence result, with the score shown — and the best-quality English language data.
 - The result is editable, with one-tap copy, read-aloud, .txt download, and tappable links / emails / phone numbers detected in the text.
 - Recent scans are kept on the device (localStorage, last 20).
 - Honest limits, stated on the page: printed text reads best; handwriting is weak; blurry or far-away text reads worse. The OCR engine (a few MB) downloads once from a CDN, then is cached.

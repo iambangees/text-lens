@@ -1,6 +1,6 @@
 /* Text Lens service worker — network-first so updates land immediately;
    cache is only an offline fallback. */
-var CACHE = "textlens-v1";
+var CACHE = "textlens-v2";
 var CORE = ["./", "./index.html", "./app.js", "./manifest.webmanifest", "./icon-192.png", "./icon-512.png", "./sample.jpg"];
 
 self.addEventListener("install", function (e) {
