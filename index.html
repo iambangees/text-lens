@@ -28,7 +28,10 @@
   button.ghost { background:transparent; color:var(--text); border:1px solid var(--line); font-weight:600; }
   button:disabled { opacity:.45; cursor:default; }
   select { background:var(--bg); color:var(--text); border:1px solid var(--line); border-radius:10px; padding:11px 12px; font-size:15px; }
-  #preview { width:100%; border-radius:12px; margin-top:14px; display:none; }
+  #previewWrap { position:relative; margin-top:14px; display:none; border-radius:12px; overflow:hidden; }
+  #preview { width:100%; display:block; }
+  #cropBox { position:absolute; border:2px solid var(--acc); background:rgba(129,140,248,.14); border-radius:6px; touch-action:none; cursor:move; }
+  #cropHandle { position:absolute; right:-4px; bottom:-4px; width:30px; height:30px; background:var(--acc); border-radius:8px 0 6px 0; cursor:nwse-resize; touch-action:none; }
   .bar { height:10px; background:var(--bg); border-radius:6px; overflow:hidden; margin-top:14px; display:none; }
   .bar > div { height:100%; width:0%; background:var(--acc); transition:width .2s; }
   .status { color:var(--muted); font-size:14px; margin-top:10px; min-height:20px; }
@@ -36,13 +39,16 @@
   .meta { color:var(--muted); font-size:13.5px; margin-top:8px; }
   .chips { margin-top:12px; display:flex; flex-wrap:wrap; gap:8px; }
   .chips a { color:var(--acc); border:1px solid var(--line); border-radius:999px; padding:6px 12px; font-size:13.5px; text-decoration:none; word-break:break-all; }
-  .hist { margin-top:6px; }
   .hist .item { border-top:1px solid var(--line); padding:10px 2px; cursor:pointer; }
   .hist .item:first-child { border-top:0; }
   .hist .t { font-size:14.5px; line-height:1.45; }
   .hist .d { color:var(--muted); font-size:12.5px; margin-top:2px; }
   .note { color:var(--muted); font-size:14px; line-height:1.6; }
   h2 { font-size:19px; margin:0 0 6px; }
+  #liveWrap { position:relative; margin-top:14px; display:none; border-radius:12px; overflow:hidden; }
+  #liveVideo { width:100%; display:block; background:#000; }
+  #liveGuide { position:absolute; left:10%; top:22%; width:80%; height:56%; border:2px solid var(--acc); border-radius:10px; pointer-events:none; }
+  #liveText { white-space:pre-wrap; background:var(--bg); border:1px solid var(--line); border-radius:12px; padding:14px; font-size:15.5px; line-height:1.55; margin-top:14px; display:none; }
   footer { margin-top:36px; border-top:1px solid var(--line); padding-top:18px; }
 </style>
 </head>
@@ -57,8 +63,24 @@
     <div class="row">
       <button id="btnPick" type="button" class="ghost">Choose a photo</button>
       <button id="btnSample" type="button" class="ghost">Try the sample sign</button>
+      <button id="btnLive" type="button" class="ghost">📹 Live camera scan</button>
     </div>
-    <img id="preview" alt="Your photo">
+
+    <div id="liveWrap">
+      <video id="liveVideo" autoplay playsinline muted></video>
+      <div id="liveGuide"></div>
+    </div>
+    <p class="status" id="liveStatus"></p>
+    <div id="liveText"></div>
+    <div class="row" id="liveRow" style="display:none">
+      <button id="btnUseLive" type="button">Use this text</button>
+      <button id="btnStopLive" type="button" class="ghost">Stop camera</button>
+    </div>
+
+    <div id="previewWrap">
+      <img id="preview" alt="Your photo">
+      <div id="cropBox"><div id="cropHandle"></div></div>
+    </div>
     <div class="row" id="scanRow" style="display:none">
       <select id="modeSel" aria-label="Photo type">
         <option value="document">📄 Document / paper</option>
@@ -66,7 +88,9 @@
         <option value="screen">🖥️ Screenshot / screen</option>
       </select>
       <button id="btnScan" type="button">Read the text</button>
+      <button id="btnCropReset" type="button" class="ghost">Reset crop</button>
     </div>
+    <p class="status" id="cropHint" style="display:none">Tip: drag the box over just the text — cropping close is the biggest accuracy win there is.</p>
     <div class="bar" id="bar"><div id="barFill"></div></div>
     <p class="status" id="status"></p>
   </div>
@@ -91,7 +115,7 @@
 
   <div class="card">
     <h2>Honest limits</h2>
-    <p class="note">Printed text reads best. Handwriting is weak — no browser reader does it well, and this one won't pretend to. Blurry, dark or far-away text reads worse; for billboards, zoom in or crop close before you snap. The first scan downloads the reading engine (a few MB) once — after that it is cached and works offline.</p>
+    <p class="note">Printed text reads best. Handwriting is weak — no browser reader does it well, and this one won't pretend to. Blurry, dark or far-away text reads worse; for billboards, crop close with the box, or use Live camera and hold steady. Every scan runs twice (the raw photo and a cleaned-up version) and keeps the read it is more confident in — the score is shown under your text. Live mode re-reads every few seconds, it is not instant. The first scan downloads the reading engine (a few MB) once — after that it is cached and works offline.</p>
   </div>
 
   <footer>
