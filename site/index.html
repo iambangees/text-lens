@@ -1,0 +1,104 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Text Lens — Snap any text. Copy it.</title>
+<meta name="description" content="Point your phone at paper, a receipt, a signboard or a billboard and copy the text out of it. Free, private, right in your browser — the photo never leaves your device.">
+<meta name="theme-color" content="#4f46e5">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icon-192.png">
+<link rel="apple-touch-icon" href="apple-touch-icon.png">
+<meta property="og:title" content="Text Lens">
+<meta property="og:description" content="Snap any text — paper, receipts, signboards, billboards — and copy it as text. Right in your browser.">
+<meta property="og:image" content="banner.png">
+<style>
+  :root { --bg:#0d0f22; --card:#171a33; --line:#2c3060; --text:#eef0ff; --muted:#a5a9d6; --acc:#818cf8; --acc2:#4f46e5; }
+  * { box-sizing: border-box; }
+  body { margin:0; font-family:-apple-system,"Segoe UI",Roboto,Helvetica,Arial,sans-serif; background:var(--bg); color:var(--text); }
+  .wrap { max-width:640px; margin:0 auto; padding:28px 18px 48px; }
+  h1 { font-size:40px; margin:6px 0 4px; letter-spacing:-.5px; }
+  h1 .lens { color:var(--acc); }
+  .tag { color:var(--muted); font-size:17px; line-height:1.5; margin:0 0 22px; }
+  .card { background:var(--card); border:1px solid var(--line); border-radius:16px; padding:20px; margin-top:18px; }
+  .drop { border:2px dashed var(--line); border-radius:14px; padding:30px 16px; text-align:center; color:var(--muted); font-size:16px; cursor:pointer; }
+  .drop.drag { border-color:var(--acc); color:var(--text); }
+  .row { display:flex; gap:10px; flex-wrap:wrap; margin-top:14px; }
+  button { background:var(--acc2); color:#fff; border:0; border-radius:10px; padding:12px 18px; font-size:15px; font-weight:700; cursor:pointer; }
+  button.ghost { background:transparent; color:var(--text); border:1px solid var(--line); font-weight:600; }
+  button:disabled { opacity:.45; cursor:default; }
+  select { background:var(--bg); color:var(--text); border:1px solid var(--line); border-radius:10px; padding:11px 12px; font-size:15px; }
+  #preview { width:100%; border-radius:12px; margin-top:14px; display:none; }
+  .bar { height:10px; background:var(--bg); border-radius:6px; overflow:hidden; margin-top:14px; display:none; }
+  .bar > div { height:100%; width:0%; background:var(--acc); transition:width .2s; }
+  .status { color:var(--muted); font-size:14px; margin-top:10px; min-height:20px; }
+  textarea { width:100%; min-height:180px; background:var(--bg); color:var(--text); border:1px solid var(--line); border-radius:12px; padding:14px; font-size:16px; line-height:1.55; font-family:inherit; }
+  .meta { color:var(--muted); font-size:13.5px; margin-top:8px; }
+  .chips { margin-top:12px; display:flex; flex-wrap:wrap; gap:8px; }
+  .chips a { color:var(--acc); border:1px solid var(--line); border-radius:999px; padding:6px 12px; font-size:13.5px; text-decoration:none; word-break:break-all; }
+  .hist { margin-top:6px; }
+  .hist .item { border-top:1px solid var(--line); padding:10px 2px; cursor:pointer; }
+  .hist .item:first-child { border-top:0; }
+  .hist .t { font-size:14.5px; line-height:1.45; }
+  .hist .d { color:var(--muted); font-size:12.5px; margin-top:2px; }
+  .note { color:var(--muted); font-size:14px; line-height:1.6; }
+  h2 { font-size:19px; margin:0 0 6px; }
+  footer { margin-top:36px; border-top:1px solid var(--line); padding-top:18px; }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <h1>Text <span class="lens">Lens</span></h1>
+  <p class="tag">Snap any text — paper, receipts, signboards, billboards — and copy it out as text you can use. Right in your browser: the photo never leaves your device, and nothing is uploaded anywhere.</p>
+
+  <div class="card">
+    <div class="drop" id="dropZone">📷 Tap to take a photo or pick one<br><span style="font-size:13.5px">Works on documents, receipts, signs, screens — anything printed.</span></div>
+    <input type="file" id="fileInput" accept="image/*" style="display:none">
+    <div class="row">
+      <button id="btnPick" type="button" class="ghost">Choose a photo</button>
+      <button id="btnSample" type="button" class="ghost">Try the sample sign</button>
+    </div>
+    <img id="preview" alt="Your photo">
+    <div class="row" id="scanRow" style="display:none">
+      <select id="modeSel" aria-label="Photo type">
+        <option value="document">📄 Document / paper</option>
+        <option value="sign">🪧 Signboard / billboard</option>
+        <option value="screen">🖥️ Screenshot / screen</option>
+      </select>
+      <button id="btnScan" type="button">Read the text</button>
+    </div>
+    <div class="bar" id="bar"><div id="barFill"></div></div>
+    <p class="status" id="status"></p>
+  </div>
+
+  <div class="card" id="resultCard" style="display:none">
+    <h2>Your text</h2>
+    <textarea id="result" placeholder="The text will appear here…"></textarea>
+    <p class="meta" id="resultMeta"></p>
+    <div class="chips" id="chips"></div>
+    <div class="row">
+      <button id="btnCopy" type="button">Copy text</button>
+      <button id="btnSpeak" type="button" class="ghost">Read aloud</button>
+      <button id="btnSave" type="button" class="ghost">Download .txt</button>
+    </div>
+  </div>
+
+  <div class="card" id="histCard" style="display:none">
+    <h2>Recent scans</h2>
+    <div class="hist" id="histList"></div>
+    <div class="row"><button id="btnClearHist" type="button" class="ghost">Clear history</button></div>
+  </div>
+
+  <div class="card">
+    <h2>Honest limits</h2>
+    <p class="note">Printed text reads best. Handwriting is weak — no browser reader does it well, and this one won't pretend to. Blurry, dark or far-away text reads worse; for billboards, zoom in or crop close before you snap. The first scan downloads the reading engine (a few MB) once — after that it is cached and works offline.</p>
+  </div>
+
+  <footer>
+    <div style="font-weight:700;margin-bottom:6px;">More from Bangees</div>
+    <nav style="font-size:14.5px;line-height:2;"><a href="https://iambangees.github.io/agent-roll-call/" style="color:#cfe0ff;text-decoration:none;">Agent Roll Call</a> · <a href="https://iambangees.github.io/name-atlas/" style="color:#cfe0ff;text-decoration:none;">Name Atlas</a> · <a href="https://iambangees.github.io/naira-lens/" style="color:#cfe0ff;text-decoration:none;">Naira Lens</a> · <a href="https://iambangees.github.io/aeris/" style="color:#cfe0ff;text-decoration:none;">Aeris</a> · <a href="https://iambangees.github.io/memelab/" style="color:#cfe0ff;text-decoration:none;">MemeLab</a> · <a href="https://iambangees.github.io/vidgrab/" style="color:#cfe0ff;text-decoration:none;">VidGrab</a> · <a href="https://iambangees.github.io/pic-to-draw/" style="color:#cfe0ff;text-decoration:none;">PicToDraw</a> · <a href="https://iambangees.github.io/agent-cards/" style="color:#cfe0ff;text-decoration:none;">Agent Cards</a> · <a href="https://iambangees.github.io/claim-checker/" style="color:#cfe0ff;text-decoration:none;">Claim Checker</a> · <a href="https://iambangees.github.io/bet-diary/" style="color:#cfe0ff;text-decoration:none;">Bet Diary</a> · <a href="https://iambangees.github.io/qr-maker/" style="color:#cfe0ff;text-decoration:none;">QR Maker</a> · <a href="https://iambangees.github.io/scan-to-3d/" style="color:#cfe0ff;text-decoration:none;">Scan to 3D</a> · <a href="https://iambangees.github.io/share-fly/" style="color:#cfe0ff;text-decoration:none;">Share Fly</a> · <a href="https://iambangees.github.io/in-game-me/" style="color:#cfe0ff;text-decoration:none;">In-Game-Me</a> · <a href="https://iambangees.github.io/certified-signee/" style="color:#cfe0ff;text-decoration:none;">Certified Signee</a> · <a href="https://iambangees.github.io/show-picker/" style="color:#cfe0ff;text-decoration:none;">Show Picker</a> · <a href="https://iambangees.github.io/beat-lab/" style="color:#cfe0ff;text-decoration:none;">Beat Lab</a> · <a href="https://iambangees.github.io/pipe-dash/" style="color:#cfe0ff;text-decoration:none;">Pipe Dash</a> · <a href="https://iambangees.github.io/bangees-services/" style="color:#cfe0ff;text-decoration:none;">Bangees Services</a> · <a href="https://discaro.vercel.app" style="color:#cfe0ff;text-decoration:none;">Discaro</a></nav>
+  </footer>
+</div>
+<script src="app.js"></script>
+</body>
+</html>
