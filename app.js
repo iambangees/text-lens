@@ -85,6 +85,19 @@ if (typeof module !== "undefined" && module.exports) {
 (function () {
   if (typeof document === "undefined") return;
   var $ = function (id) { return document.getElementById(id); };
+  var IC = window.TextLensIcons;
+  function esc(s) {
+    return String(s == null ? "" : s).replace(/[&<>"]/g, function (c) {
+      return { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c];
+    });
+  }
+  /* Hydrate static [data-icon] placeholders from the registry. */
+  document.querySelectorAll("[data-icon]").forEach(function (el) {
+    el.innerHTML = IC.icon(el.dataset.icon, +(el.dataset.iconSize || 20), el.dataset.iconCls || "");
+  });
+  $("cropHandle").innerHTML = IC.icon("crop", 20);
+  $("cropHint").innerHTML = IC.icon("crop", 16) +
+    "<span>Tip: drag the box over just the text — cropping close is the biggest accuracy win there is.</span>";
   var LIBS = [
     "https://cdn.jsdelivr.net/npm/tesseract.js@5.0.5/dist/tesseract.min.js",
     "https://unpkg.com/tesseract.js@5.0.5/dist/tesseract.min.js"
@@ -95,7 +108,9 @@ if (typeof module !== "undefined" && module.exports) {
   var cropFrac = { x: 0.05, y: 0.05, w: 0.9, h: 0.9 };
   var ocrChain = Promise.resolve();
 
-  function setStatus(msg) { $("status").textContent = msg || ""; }
+  function setStatus(msg, iconName) {
+    $("status").innerHTML = msg ? IC.icon(iconName || "info", 16) + "<span>" + esc(msg) + "</span>" : "";
+  }
   function setProgress(p) {
     $("bar").style.display = "block";
     $("barFill").style.width = Math.round(p * 100) + "%";
@@ -267,11 +282,14 @@ if (typeof module !== "undefined" && module.exports) {
     list.forEach(function (it) {
       var div = document.createElement("div");
       div.className = "item";
+      var body = document.createElement("div"); body.style.flex = "1";
       var t = document.createElement("div"); t.className = "t";
       t.textContent = it.text.replace(/\s+/g, " ").slice(0, 110);
       var d = document.createElement("div"); d.className = "d";
       d.textContent = new Date(it.ts).toLocaleString() + " · " + wordCount(it.text) + " words";
-      div.appendChild(t); div.appendChild(d);
+      body.appendChild(t); body.appendChild(d);
+      div.innerHTML = IC.icon("fileText", 19);
+      div.appendChild(body);
       div.onclick = function () { showResult(it.text, false); window.scrollTo({ top: 0, behavior: "smooth" }); };
       box.appendChild(div);
     });
@@ -283,12 +301,13 @@ if (typeof module !== "undefined" && module.exports) {
     var meta = wordCount(text) + " words · " + text.length + " characters";
     if (typeof confidence === "number") meta += " · read with " + Math.round(confidence) + "% confidence";
     meta += " — you can edit it before copying.";
-    $("resultMeta").textContent = meta;
+    $("resultMeta").innerHTML = IC.icon("type", 15) + "<span>" + esc(meta) + "</span>";
     var chips = $("chips"); chips.innerHTML = "";
     findContacts(text).forEach(function (c) {
       var a = document.createElement("a");
       a.href = c.href;
-      a.textContent = (c.type === "phone" ? "📞 " : c.type === "email" ? "✉️ " : "🔗 ") + c.value;
+      a.innerHTML = IC.icon(c.type === "phone" ? "phone" : c.type === "email" ? "mail" : "link", 15) +
+        "<span>" + esc(c.value) + "</span>";
       if (c.type === "url") { a.target = "_blank"; a.rel = "noopener"; }
       chips.appendChild(a);
     });
@@ -316,7 +335,7 @@ if (typeof module !== "undefined" && module.exports) {
       if (!best.text) {
         setStatus("No text found in that photo. Try cropping closer, a sharper shot, or the Signboard mode for signs.");
       } else {
-        setStatus("Done ✅");
+        setStatus("Done — text is below.", "checkCircle");
         showResult(best.text, true, best.confidence);
       }
     } catch (e) {
@@ -329,7 +348,9 @@ if (typeof module !== "undefined" && module.exports) {
   /* ---------- live camera scan ---------- */
   var live = { stream: null, timer: null, busy: false, text: "", confidence: 0 };
 
-  function liveStatus(msg) { $("liveStatus").textContent = msg || ""; }
+  function liveStatus(msg, iconName) {
+    $("liveStatus").innerHTML = msg ? IC.icon(iconName || "video", 16) + "<span>" + esc(msg) + "</span>" : "";
+  }
 
   async function liveTick() {
     if (!live.stream || live.busy) return;
@@ -395,6 +416,9 @@ if (typeof module !== "undefined" && module.exports) {
   var fileInput = $("fileInput");
   $("btnPick").onclick = function () { fileInput.click(); };
   $("dropZone").onclick = function () { fileInput.click(); };
+  $("dropZone").addEventListener("keydown", function (e) {
+    if (e.key === "Enter" || e.key === " ") { e.preventDefault(); fileInput.click(); }
+  });
   fileInput.addEventListener("change", function () {
     if (fileInput.files && fileInput.files[0]) showImage(URL.createObjectURL(fileInput.files[0]));
     fileInput.value = "";
@@ -414,18 +438,24 @@ if (typeof module !== "undefined" && module.exports) {
   $("btnLive").onclick = startLive;
   $("btnStopLive").onclick = function () { stopLive(); liveStatus("Camera stopped."); };
   $("btnUseLive").onclick = function () {
-    if (live.text) { showResult(live.text, true, live.confidence); stopLive(); liveStatus("Saved below ✅"); }
+    if (live.text) { showResult(live.text, true, live.confidence); stopLive(); liveStatus("Saved below.", "checkCircle"); }
   };
   $("btnCopy").onclick = async function () {
     var t = $("result").value;
-    try { await navigator.clipboard.writeText(t); $("btnCopy").textContent = "Copied ✅"; }
-    catch (e) { $("result").select(); document.execCommand("copy"); $("btnCopy").textContent = "Copied ✅"; }
-    setTimeout(function () { $("btnCopy").textContent = "Copy text"; }, 1600);
+    var btn = $("btnCopy");
+    try { await navigator.clipboard.writeText(t); }
+    catch (e) { $("result").select(); document.execCommand("copy"); }
+    btn.classList.add("copied");
+    btn.innerHTML = IC.icon("check", 18) + '<span class="btn-label">Copied</span>';
+    setTimeout(function () {
+      btn.classList.remove("copied");
+      btn.innerHTML = IC.icon("copy", 18) + '<span class="btn-label">Copy text</span>';
+    }, 1600);
   };
   $("btnSpeak").onclick = function () {
     var t = $("result").value.trim();
     if (!t || !("speechSynthesis" in window)) return;
-    speechSynthesis.cancel();
+    if (speechSynthesis.speaking) { speechSynthesis.cancel(); return; }
     speechSynthesis.speak(new SpeechSynthesisUtterance(t.slice(0, 1200)));
   };
   $("btnSave").onclick = function () {

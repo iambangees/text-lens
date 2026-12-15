@@ -15,59 +15,127 @@
 <style>
   :root { --bg:#0d0f22; --card:#171a33; --line:#2c3060; --text:#eef0ff; --muted:#a5a9d6; --acc:#818cf8; --acc2:#4f46e5; }
   * { box-sizing: border-box; }
-  body { margin:0; -webkit-text-size-adjust:100%; font-family:-apple-system,"Segoe UI",Roboto,Helvetica,Arial,sans-serif; background:var(--bg); color:var(--text); }
+  body { margin:0; -webkit-text-size-adjust:100%; font-family:-apple-system,"Segoe UI",Roboto,Helvetica,Arial,sans-serif; color:var(--text);
+    background:
+      radial-gradient(600px 360px at 10% -70px, rgba(99,102,241,.38), transparent 65%),
+      radial-gradient(680px 420px at 96% 6%, rgba(56,189,248,.16), transparent 65%),
+      var(--bg);
+    background-attachment:fixed; }
   .wrap { max-width:800px; margin:0 auto; padding:28px 18px 48px; }
-  h1 { font-size:clamp(32px,9vw,40px); margin:6px 0 4px; letter-spacing:-.5px; }
-  h1 .lens { color:var(--acc); }
-  .tag { color:var(--muted); font-size:17px; line-height:1.5; margin:0 0 22px; }
-  .card { background:var(--card); border:1px solid var(--line); border-radius:16px; padding:20px; margin-top:18px; }
-  .drop { border:2px dashed var(--line); border-radius:14px; padding:30px 16px; text-align:center; color:var(--muted); font-size:16px; cursor:pointer; }
-  .drop.drag { border-color:var(--acc); color:var(--text); }
+  .ic { flex:none; vertical-align:-3px; }
+  .brand { display:flex; align-items:center; gap:14px; }
+  .brand-tile { width:56px; height:56px; border-radius:17px; display:grid; place-items:center; color:#fff;
+    background:linear-gradient(140deg,#818cf8,var(--acc2) 60%,#3730a3);
+    box-shadow:0 10px 26px rgba(79,70,229,.45), inset 0 1px 0 rgba(255,255,255,.4); }
+  h1 { font-size:clamp(32px,9vw,40px); margin:0; letter-spacing:-.5px; line-height:1.05; }
+  h1 .lens { background:linear-gradient(92deg,#a5b4fc,var(--acc)); -webkit-background-clip:text; background-clip:text; color:transparent; }
+  .tag { color:var(--muted); font-size:17px; line-height:1.5; margin:16px 0 22px; }
+  .privacy { display:inline-flex; align-items:center; gap:7px; font-size:13px; font-weight:700; color:#c7d2fe;
+    background:rgba(79,70,229,.18); border:1px solid rgba(129,140,248,.4); border-radius:99px; padding:6px 12px; margin-top:12px; }
+  .card { background:linear-gradient(165deg, rgba(35,39,76,.94), rgba(20,23,48,.97)); border:1px solid var(--line);
+    border-radius:18px; padding:20px; margin-top:18px;
+    box-shadow:0 14px 34px rgba(0,0,0,.34), inset 0 1px 0 rgba(255,255,255,.06);
+    animation:rise .45s cubic-bezier(.2,.8,.25,1) both; }
+  @keyframes rise { from { opacity:0; transform:translateY(10px); } to { opacity:1; transform:none; } }
+  .drop { border:2px dashed var(--line); border-radius:16px; padding:32px 16px; text-align:center; color:var(--muted);
+    font-size:16px; cursor:pointer; transition:border-color .18s, background .18s, color .18s; }
+  .drop:hover { border-color:var(--acc); color:var(--text); background:rgba(99,102,241,.07); }
+  .drop.drag { border-color:var(--acc); color:var(--text); background:rgba(99,102,241,.14); }
+  .drop .drop-ic { width:68px; height:68px; margin:0 auto 12px; border-radius:20px; display:grid; place-items:center;
+    color:var(--acc); background:rgba(79,70,229,.18); border:1px solid rgba(129,140,248,.4); }
+  .drop b { color:var(--text); font-size:17px; }
   .row { display:flex; gap:10px; flex-wrap:wrap; margin-top:14px; }
   .row button { flex:1 1 150px; min-height:46px; }
   .row select { flex:1 1 180px; min-width:0; min-height:46px; }
-  button { background:var(--acc2); color:#fff; border:0; border-radius:10px; padding:12px 18px; font-size:15px; font-weight:700; cursor:pointer; }
-  button.ghost { background:transparent; color:var(--text); border:1px solid var(--line); font-weight:600; }
+  button { display:inline-flex; align-items:center; justify-content:center; gap:8px;
+    background:linear-gradient(150deg,#6366f1,var(--acc2)); color:#fff; border:0; border-radius:12px;
+    padding:12px 18px; font-size:15px; font-weight:700; cursor:pointer; font-family:inherit;
+    transition:transform .15s, box-shadow .15s, background .15s, border-color .15s, color .15s; }
+  button:hover:not(:disabled) { transform:translateY(-1px); box-shadow:0 10px 22px rgba(79,70,229,.42); }
+  button:active:not(:disabled) { transform:translateY(0); }
+  button.ghost { background:rgba(23,26,51,.55); color:var(--text); border:1px solid var(--line); font-weight:600; }
+  button.ghost:hover:not(:disabled) { border-color:var(--acc); color:#c7d2fe; box-shadow:none; }
+  button.copied { background:linear-gradient(150deg,#34d399,#059669); }
   button:disabled { opacity:.45; cursor:default; }
-  select { background:var(--bg); color:var(--text); border:1px solid var(--line); border-radius:10px; padding:11px 12px; font-size:15px; }
-  #previewWrap { position:relative; margin:14px auto 0; display:none; border-radius:12px; overflow:hidden; max-width:640px; }
+  select { background:var(--bg); color:var(--text); border:1px solid var(--line); border-radius:12px;
+    padding:11px 12px; font-size:15px; font-family:inherit; }
+  select:focus { border-color:var(--acc); outline:none; box-shadow:0 0 0 4px rgba(129,140,248,.16); }
+  #previewWrap { position:relative; margin:14px auto 0; display:none; border-radius:14px; overflow:hidden; max-width:640px;
+    box-shadow:0 16px 36px rgba(0,0,0,.4); }
   #preview { width:100%; display:block; }
-  #cropBox { position:absolute; border:2px solid var(--acc); background:rgba(129,140,248,.14); border-radius:6px; touch-action:none; cursor:move; }
-  #cropHandle { position:absolute; right:-4px; bottom:-4px; width:42px; height:42px; background:var(--acc); border-radius:8px 0 6px 0; cursor:nwse-resize; touch-action:none; }
+  #cropBox { position:absolute; border:2px solid var(--acc); background:rgba(129,140,248,.14); border-radius:6px;
+    touch-action:none; cursor:move; box-shadow:0 0 0 9999px rgba(6,7,20,.45); }
+  #cropHandle { position:absolute; right:-4px; bottom:-4px; width:42px; height:42px; background:var(--acc);
+    border-radius:8px 0 6px 0; cursor:nwse-resize; touch-action:none; display:grid; place-items:center; color:#fff; }
   .bar { height:10px; background:var(--bg); border-radius:6px; overflow:hidden; margin-top:14px; display:none; }
-  .bar > div { height:100%; width:0%; background:var(--acc); transition:width .2s; }
-  .status { color:var(--muted); font-size:14px; margin-top:10px; min-height:20px; }
-  textarea { width:100%; min-height:180px; background:var(--bg); color:var(--text); border:1px solid var(--line); border-radius:12px; padding:14px; font-size:16px; line-height:1.55; font-family:inherit; }
-  .meta { color:var(--muted); font-size:13.5px; margin-top:8px; }
+  .bar > div { height:100%; width:0%; border-radius:6px;
+    background:linear-gradient(90deg,#6366f1,#38bdf8); transition:width .2s; }
+  .status { color:var(--muted); font-size:14px; margin-top:10px; min-height:20px; display:flex; align-items:center; gap:7px; }
+  .status .ic { color:var(--acc); }
+  textarea { width:100%; min-height:180px; background:rgba(10,12,30,.85); color:var(--text); border:1px solid var(--line);
+    border-radius:14px; padding:14px; font-size:16px; line-height:1.55; font-family:inherit; }
+  textarea:focus { border-color:var(--acc); outline:none; box-shadow:0 0 0 4px rgba(129,140,248,.16); }
+  .meta { color:var(--muted); font-size:13.5px; margin-top:8px; display:flex; align-items:center; gap:6px; }
+  .meta .ic { color:var(--acc); }
   .chips { margin-top:12px; display:flex; flex-wrap:wrap; gap:8px; }
-  .chips a { color:var(--acc); border:1px solid var(--line); border-radius:999px; padding:10px 14px; font-size:13.5px; text-decoration:none; word-break:break-all; }
-  .hist .item { border-top:1px solid var(--line); padding:10px 2px; cursor:pointer; }
+  .chips a { display:inline-flex; align-items:center; gap:7px; color:#c7d2fe; border:1px solid var(--line);
+    border-radius:999px; padding:10px 14px; font-size:13.5px; text-decoration:none; word-break:break-all;
+    background:rgba(79,70,229,.12); transition:all .15s; }
+  .chips a:hover { border-color:var(--acc); transform:translateY(-1px); }
+  .hist .item { border-top:1px solid rgba(44,48,96,.7); padding:12px 6px; cursor:pointer; border-radius:10px;
+    display:flex; gap:11px; align-items:flex-start; transition:background .15s; }
   .hist .item:first-child { border-top:0; }
+  .hist .item:hover { background:rgba(99,102,241,.09); }
+  .hist .item .ic { color:var(--acc); margin-top:2px; }
   .hist .t { font-size:14.5px; line-height:1.45; }
   .hist .d { color:var(--muted); font-size:12.5px; margin-top:2px; }
   .note { color:var(--muted); font-size:14px; line-height:1.6; }
-  h2 { font-size:19px; margin:0 0 6px; }
-  #liveWrap { position:relative; margin:14px auto 0; display:none; border-radius:12px; overflow:hidden; max-width:640px; }
+  h2 { font-size:19px; margin:0 0 10px; display:flex; align-items:center; gap:11px; }
+  .h2-tile { width:38px; height:38px; border-radius:11px; display:grid; place-items:center; flex:none;
+    background:rgba(99,102,241,.16); color:var(--acc); border:1px solid rgba(129,140,248,.38); }
+  #liveWrap { position:relative; margin:14px auto 0; display:none; border-radius:14px; overflow:hidden; max-width:640px;
+    box-shadow:0 16px 36px rgba(0,0,0,.4); }
   #liveVideo { width:100%; display:block; background:#000; }
-  #liveGuide { position:absolute; left:10%; top:22%; width:80%; height:56%; border:2px solid var(--acc); border-radius:10px; pointer-events:none; }
-  #liveText { white-space:pre-wrap; background:var(--bg); border:1px solid var(--line); border-radius:12px; padding:14px; font-size:15.5px; line-height:1.55; margin-top:14px; display:none; }
+  #liveGuide { position:absolute; left:10%; top:22%; width:80%; height:56%; border:2px solid var(--acc);
+    border-radius:10px; pointer-events:none; box-shadow:0 0 0 9999px rgba(6,7,20,.4); }
+  #liveText { white-space:pre-wrap; background:rgba(10,12,30,.85); border:1px solid var(--line); border-radius:14px;
+    padding:14px; font-size:15.5px; line-height:1.55; margin-top:14px; display:none; }
   img,video { max-width:100%; }
-  @media (max-width:480px){ .wrap{padding:20px 14px 40px;} .card{padding:16px;} .drop{padding:24px 12px;} }
+  :focus-visible { outline:2.5px solid var(--acc); outline-offset:2px; border-radius:8px; }
+  @media (max-width:480px){ .wrap{padding:20px 14px 40px;} .card{padding:16px;} .drop{padding:26px 12px;}
+    .brand-tile{width:50px;height:50px;border-radius:15px;} }
   footer { margin-top:36px; border-top:1px solid var(--line); padding-top:18px; }
+  .hub-link { display:inline-flex; align-items:center; gap:9px; color:#cfe0ff; text-decoration:none;
+    font-weight:700; font-size:15px; padding:11px 16px; border:1px solid var(--line); border-radius:99px;
+    background:rgba(23,26,51,.6); transition:all .18s; }
+  .hub-link:hover { border-color:var(--acc); color:#c7d2fe; transform:translateY(-1px); }
+  .hub-link .ic-arrow { transition:transform .18s; }
+  .hub-link:hover .ic-arrow { transform:translateX(3px); }
+  @media (prefers-reduced-motion: reduce) {
+    *, *::before, *::after { animation:none !important; transition:none !important; }
+  }
 </style>
 </head>
 <body>
 <div class="wrap">
-  <h1>Text <span class="lens">Lens</span></h1>
-  <p class="tag">Snap any text — paper, receipts, signboards, billboards — and copy it out as text you can use. Right in your browser: the photo never leaves your device, and nothing is uploaded anywhere.</p>
+  <div class="brand">
+    <div class="brand-tile" data-icon="scanText" data-icon-size="30"></div>
+    <h1>Text <span class="lens">Lens</span></h1>
+  </div>
+  <p class="tag">Snap any text — paper, receipts, signboards, billboards — and copy it out as text you can use. Right in your browser: the photo never leaves your device, and nothing is uploaded anywhere.<br>
+  <span class="privacy"><span data-icon="lock" data-icon-size="14"></span>Private by design — on-device reading</span></p>
 
   <div class="card">
-    <div class="drop" id="dropZone">📷 Tap to take a photo or pick one<br><span style="font-size:13.5px">Works on documents, receipts, signs, screens — anything printed.</span></div>
+    <div class="drop" id="dropZone" role="button" tabindex="0" aria-label="Take a photo or pick one">
+      <div class="drop-ic" data-icon="camera" data-icon-size="32"></div>
+      <b>Tap to take a photo or pick one</b><br>
+      <span style="font-size:13.5px">Works on documents, receipts, signs, screens — anything printed. Or drag a photo here.</span>
+    </div>
     <input type="file" id="fileInput" accept="image/*" style="display:none">
     <div class="row">
-      <button id="btnPick" type="button" class="ghost">Choose a photo</button>
-      <button id="btnSample" type="button" class="ghost">Try the sample sign</button>
-      <button id="btnLive" type="button" class="ghost">📹 Live camera scan</button>
+      <button id="btnPick" type="button" class="ghost"><span data-icon="image" data-icon-size="18"></span>Choose a photo</button>
+      <button id="btnSample" type="button" class="ghost"><span data-icon="signpost" data-icon-size="18"></span>Try the sample sign</button>
+      <button id="btnLive" type="button" class="ghost"><span data-icon="video" data-icon-size="18"></span>Live camera scan</button>
     </div>
 
     <div id="liveWrap">
@@ -77,8 +145,8 @@
     <p class="status" id="liveStatus"></p>
     <div id="liveText"></div>
     <div class="row" id="liveRow" style="display:none">
-      <button id="btnUseLive" type="button">Use this text</button>
-      <button id="btnStopLive" type="button" class="ghost">Stop camera</button>
+      <button id="btnUseLive" type="button"><span data-icon="check" data-icon-size="18"></span>Use this text</button>
+      <button id="btnStopLive" type="button" class="ghost"><span data-icon="stop" data-icon-size="16"></span>Stop camera</button>
     </div>
 
     <div id="previewWrap">
@@ -87,45 +155,51 @@
     </div>
     <div class="row" id="scanRow" style="display:none">
       <select id="modeSel" aria-label="Photo type">
-        <option value="document">📄 Document / paper</option>
-        <option value="sign">🪧 Signboard / billboard</option>
-        <option value="screen">🖥️ Screenshot / screen</option>
+        <option value="document">Document / paper</option>
+        <option value="sign">Signboard / billboard</option>
+        <option value="screen">Screenshot / screen</option>
       </select>
-      <button id="btnScan" type="button">Read the text</button>
-      <button id="btnCropReset" type="button" class="ghost">Reset crop</button>
+      <button id="btnScan" type="button"><span data-icon="wand" data-icon-size="18"></span>Read the text</button>
+      <button id="btnCropReset" type="button" class="ghost"><span data-icon="reset" data-icon-size="18"></span>Reset crop</button>
     </div>
-    <p class="status" id="cropHint" style="display:none">Tip: drag the box over just the text — cropping close is the biggest accuracy win there is.</p>
+    <p class="status" id="cropHint" style="display:none"></p>
     <div class="bar" id="bar"><div id="barFill"></div></div>
     <p class="status" id="status"></p>
   </div>
 
   <div class="card" id="resultCard" style="display:none">
-    <h2>Your text</h2>
+    <h2><span class="h2-tile" data-icon="type" data-icon-size="20"></span>Your text</h2>
     <textarea id="result" placeholder="The text will appear here…"></textarea>
     <p class="meta" id="resultMeta"></p>
     <div class="chips" id="chips"></div>
     <div class="row">
-      <button id="btnCopy" type="button">Copy text</button>
-      <button id="btnSpeak" type="button" class="ghost">Read aloud</button>
-      <button id="btnSave" type="button" class="ghost">Download .txt</button>
+      <button id="btnCopy" type="button"><span data-icon="copy" data-icon-size="18"></span><span class="btn-label">Copy text</span></button>
+      <button id="btnSpeak" type="button" class="ghost"><span data-icon="volume" data-icon-size="18"></span>Read aloud</button>
+      <button id="btnSave" type="button" class="ghost"><span data-icon="download" data-icon-size="18"></span>Download .txt</button>
     </div>
   </div>
 
   <div class="card" id="histCard" style="display:none">
-    <h2>Recent scans</h2>
+    <h2><span class="h2-tile" data-icon="history" data-icon-size="20"></span>Recent scans</h2>
     <div class="hist" id="histList"></div>
-    <div class="row"><button id="btnClearHist" type="button" class="ghost">Clear history</button></div>
+    <div class="row"><button id="btnClearHist" type="button" class="ghost"><span data-icon="trash" data-icon-size="18"></span>Clear history</button></div>
   </div>
 
   <div class="card">
-    <h2>Honest limits</h2>
+    <h2><span class="h2-tile" data-icon="shield" data-icon-size="20"></span>Honest limits</h2>
     <p class="note">Printed text reads best. Handwriting is weak — no browser reader does it well, and this one won't pretend to. Blurry, dark or far-away text reads worse; for billboards, crop close with the box, or use Live camera and hold steady. Every scan runs twice (the raw photo and a cleaned-up version) and keeps the read it is more confident in — the score is shown under your text. Live mode re-reads every few seconds, it is not instant. The first scan downloads the reading engine (a few MB) once — after that it is cached and works offline.</p>
   </div>
 
   <footer>
-    <nav style="font-size:15px;line-height:2;"><a href="https://iambangees.github.io/bangees-hub/" style="color:#cfe0ff;text-decoration:none;font-weight:600;">More projects by Bangees →</a></nav>
+    <a class="hub-link" href="https://iambangees.github.io/bangees-hub/"><span data-icon="sparkles" data-icon-size="17"></span>More projects by Bangees<span data-icon="arrowRight" data-icon-size="17" data-icon-cls="ic-arrow"></span></a>
   </footer>
 </div>
+<script src="icons.js"></script>
 <script src="app.js"></script>
+<script>
+  if ("serviceWorker" in navigator) {
+    window.addEventListener("load", function () { navigator.serviceWorker.register("sw.js").catch(function () {}); });
+  }
+</script>
 </body>
 </html>
