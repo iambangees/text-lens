@@ -51,5 +51,53 @@ log("every IC.icon() in app.js is registered",
 log("sw caches icons.js", fs.readFileSync("site/sw.js", "utf8").includes("./icons.js"));
 log("index registers service worker", html.includes("serviceWorker.register"));
 
+
+/* ---------- live selectable overlay (v3) ---------- */
+const fixture = { words: [
+  { text: "Hello", confidence: 96, bbox: { x0: 40, y0: 40, x1: 160, y1: 84 } },
+  { text: "Lagos", confidence: 91, bbox: { x0: 180, y0: 40, x1: 300, y1: 84 } },
+  { text: "market", confidence: 52, bbox: { x0: 320, y0: 42, x1: 460, y1: 86 } },
+  { text: "opens", confidence: 88, bbox: { x0: 40, y0: 120, x1: 160, y1: 164 } },
+  { text: "daily", confidence: 93, bbox: { x0: 180, y0: 120, x1: 290, y1: 164 } },
+  { text: "  ", confidence: 99, bbox: { x0: 0, y0: 0, x1: 10, y1: 10 } },
+]};
+const words = A.normalizeWords(fixture);
+log("normalizeWords drops blanks, reading order", words.length === 5 &&
+  words.map(w => w.text).join(" ") === "Hello Lagos market opens daily");
+log("normalizeWords assigns lines", words[0].line === 0 && words[3].line === 1);
+const tree = { blocks: [{ paragraphs: [{ lines: [{ words: [
+  { text: "Tree", confidence: 90, bbox: { x0: 0, y0: 0, x1: 50, y1: 20 } },
+  { text: "form", confidence: 85, bbox: { x0: 60, y0: 0, x1: 110, y1: 20 } },
+] }] }] }] };
+log("collectRawWords walks blocks tree", A.normalizeWords(tree).map(w => w.text).join(" ") === "Tree form");
+log("selectionText joins with line breaks",
+  A.selectionText(words, [0, 1, 3, 4]) === "Hello Lagos\nopens daily");
+log("selectionText empty is empty", A.selectionText(words, []) === "");
+log("allWordsText full read", A.allWordsText(words) === "Hello Lagos market\nopens daily");
+log("rangeIds either direction", A.rangeIds(3, 1).join(",") === "1,2,3" && A.rangeIds(2, 2).join() === "2");
+log("low confidence threshold", A.isLowConfidence(52) && !A.isLowConfidence(88) && !A.isLowConfidence(70));
+/* cover mapping: 1000x500 source into 400x500 display crops sides */
+const cov = A.mapBoxToDisplay({ x0: 400, y0: 100, x1: 600, y1: 200 }, 1000, 500, 400, 500, "cover");
+log("mapBox cover centres + scales", cov.scale === 1 && cov.left === 100 && cov.top === 100 && cov.width === 200, JSON.stringify(cov));
+const cropped = A.mapBoxToDisplay({ x0: 0, y0: 100, x1: 100, y1: 200 }, 1000, 500, 400, 500, "cover");
+log("mapBox cover marks cropped-out invisible", cropped.visible === false, JSON.stringify(cropped));
+const cont = A.mapBoxToDisplay({ x0: 0, y0: 0, x1: 1000, y1: 500 }, 1000, 500, 400, 500, "contain");
+log("mapBox contain letterboxes", cont.scale === 0.4 && cont.top === 150 && cont.height === 200, JSON.stringify(cont));
+log("mapBox guards zero dims", A.mapBoxToDisplay({ x0: 0, y0: 0, x1: 1, y1: 1 }, 0, 0, 10, 10) === null);
+log("textSimilarity steady vs changed",
+  A.textSimilarity("hello lagos market", "hello lagos market") === 1 &&
+  A.textSimilarity("hello lagos", "completely different words here") === 0);
+const boxes = words.map(w => Object.assign(
+  A.mapBoxToDisplay(w.bbox, 640, 260, 640, 260, "cover"), { id: w.id }));
+log("nearestWordId hits word", A.nearestWordId(boxes, 220, 60, 18) === 1);
+log("nearestWordId misses far point", A.nearestWordId(boxes, 620, 250, 10) === -1);
+for (const need of ["share", "play", "pause", "x", "highlighter", "hand", "layers"]) {
+  log("icon present: " + need, !!IC.ICONS[need]);
+}
+log("sw is network-first v9", (() => { const sw = fs.readFileSync("site/sw.js", "utf8");
+  return sw.includes("textlens-v9") && sw.indexOf("fetch(e.request)") < sw.indexOf("caches.match"); })());
+log("live overlay markup present", ["wordOverlay", "freezeCanvas", "selBar", "btnSelCopy",
+  "btnCopyAll", "liveStyleSel", "btnFreeze"].every(id => html.includes('id="' + id + '"')));
+
 console.log("\n" + pass + "/" + (pass + fail) + " unit tests passed");
 process.exit(fail ? 1 : 0);

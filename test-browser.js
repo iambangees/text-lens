@@ -127,6 +127,105 @@ function log(name, ok, extra) { results.push([name, ok]); console.log((ok ? 'PAS
   log('clear history hides card', await page.evaluate(() =>
     document.getElementById('histCard').style.display === 'none'));
 
+
+  /* ---- live selectable overlay: fixture words over synthetic page ---- */
+  await page.evaluate(() => {
+    const c = document.createElement('canvas'); c.width = 640; c.height = 800;
+    const x = c.getContext('2d');
+    x.fillStyle = '#f7f3e8'; x.fillRect(0, 0, 640, 800);
+    x.fillStyle = '#1c1c28'; x.font = '700 52px Georgia, serif';
+    x.fillText('Hello Lagos market', 40, 138);
+    x.fillText('opens daily', 40, 258);
+    x.font = '400 34px Georgia, serif'; x.fillStyle = '#555';
+    x.fillText('Press and hold to select', 40, 360);
+    const words = [
+      { text: 'Hello', confidence: 96, bbox: { x0: 40, y0: 92, x1: 180, y1: 146 } },
+      { text: 'Lagos', confidence: 91, bbox: { x0: 196, y0: 92, x1: 336, y1: 146 } },
+      { text: 'market', confidence: 52, bbox: { x0: 352, y0: 92, x1: 540, y1: 146 } },
+      { text: 'opens', confidence: 88, bbox: { x0: 40, y0: 212, x1: 196, y1: 266 } },
+      { text: 'daily', confidence: 93, bbox: { x0: 212, y0: 212, x1: 340, y1: 266 } },
+    ];
+    window.__copied = '';
+    navigator.clipboard.writeText = t => { window.__copied = t; return Promise.resolve(); };
+    window.__tlLive.showFixture(words, 640, 800, c.toDataURL('image/png'));
+    document.getElementById('liveWrap').scrollIntoView();
+  });
+  await sleep(700);
+  const overlay = await page.evaluate(() => ({
+    boxes: document.querySelectorAll('#wordOverlay .word-box').length,
+    low: document.querySelectorAll('#wordOverlay .word-box.low').length,
+    selBar: document.getElementById('selBar').style.display,
+    info: document.getElementById('selInfo').textContent,
+    hint: document.getElementById('liveHint').textContent,
+  }));
+  log('fixture word boxes rendered', overlay.boxes === 5, JSON.stringify(overlay));
+  log('low-confidence word amber', overlay.low === 1);
+  log('selection bar + press-hold hint', overlay.selBar === 'block' && /press and hold/i.test(overlay.info) && /You choose/.test(overlay.hint));
+
+  const centres = await page.evaluate(() =>
+    [...document.querySelectorAll('#wordOverlay .word-box')].map(el => {
+      const r = el.getBoundingClientRect();
+      return { x: r.left + r.width / 2, y: r.top + r.height / 2 };
+    }));
+  /* tap = single word */
+  await page.mouse.click(centres[1].x, centres[1].y);
+  await sleep(300);
+  log('tap selects single word', await page.evaluate(() =>
+    window.__tlLive.getSelection().text === 'Lagos'));
+  /* press-hold then drag across line 1 into line 2 */
+  await page.mouse.move(centres[0].x, centres[0].y);
+  await page.mouse.down();
+  await sleep(420);
+  await page.mouse.move(centres[2].x, centres[2].y, { steps: 8 });
+  await page.mouse.move(centres[4].x, centres[4].y, { steps: 8 });
+  await sleep(200);
+  const dragSel = await page.evaluate(() => window.__tlLive.getSelection());
+  await page.mouse.up();
+  log('press-hold drag selects range with line break',
+    dragSel.text === 'Hello Lagos market\nopens daily', JSON.stringify(dragSel));
+  log('selected boxes highlighted', await page.evaluate(() =>
+    document.querySelectorAll('#wordOverlay .word-box.selected').length === 5));
+  await page.evaluate(() => document.getElementById('liveWrap').scrollIntoView({ block: 'start' }));
+  await sleep(300);
+  await page.screenshot({ path: __dirname + '/test-screenshot-live-select.png' });
+  /* copy selection */
+  await page.click('#btnSelCopy');
+  await sleep(300);
+  log('copy selection copies exactly the chosen words', await page.evaluate(() =>
+    window.__copied === 'Hello Lagos market\nopens daily'), await page.evaluate(() => window.__copied));
+  /* clear + copy all */
+  await page.click('#btnSelClear');
+  await sleep(200);
+  log('clear empties selection', await page.evaluate(() =>
+    window.__tlLive.getSelection().ids.length === 0));
+  await page.click('#btnCopyAll');
+  await sleep(300);
+  log('copy all copies every word', await page.evaluate(() =>
+    window.__copied === 'Hello Lagos market\nopens daily'));
+  /* box style option */
+  await page.select('#liveStyleSel', 'soft');
+  await sleep(300);
+  log('box style option applies', await page.evaluate(() =>
+    document.querySelectorAll('#wordOverlay .word-box.style-soft').length === 5));
+  await page.select('#liveStyleSel', 'outline');
+  await sleep(200);
+  log('zero emoji with overlay open', await page.evaluate(() =>
+    !/[\u{1F300}-\u{1FAFF}\u{2600}-\u{27BF}]/u.test(document.body.innerText)));
+
+
+  /* camera denied -> honest fallback to upload */
+  await page.click('#btnStopLive');
+  await sleep(200);
+  await page.evaluate(() => {
+    navigator.mediaDevices.getUserMedia = () =>
+      Promise.reject(Object.assign(new Error('denied'), { name: 'NotAllowedError' }));
+  });
+  await page.click('#btnLive');
+  await sleep(400);
+  log('camera denied falls back to photo pick', await page.evaluate(() =>
+    /permission was denied/.test(document.getElementById('liveStatus').textContent) &&
+    document.getElementById('liveWrap').style.display === 'none'));
+
   /* screenshots + overflow */
   await page.evaluate(() => window.scrollTo(0, 0));
   await sleep(300);
