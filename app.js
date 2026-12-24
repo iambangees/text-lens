@@ -76,9 +76,133 @@ function fracToSource(frac, w, h) {
   return { sx: sx, sy: sy, sw: sw, sh: sh };
 }
 
+
+/* ---------- live selectable overlay helpers (v3) ---------- */
+/* Tesseract word -> {text, confidence, bbox:{x0,y0,x1,y1}} in OCR-image px.
+   Accepts data.words or the blocks>paragraphs>lines>words tree (v5). */
+function collectRawWords(data) {
+  var out = [], seen = {};
+  function add(w) {
+    if (!w || !w.bbox || !String(w.text || "").trim()) return;
+    var b = w.bbox;
+    if (!(b.x1 > b.x0 && b.y1 > b.y0)) return;
+    var k = [w.text, b.x0, b.y0, b.x1, b.y1].join("|");
+    if (seen[k]) return; seen[k] = 1;
+    out.push({ text: String(w.text).trim(),
+      confidence: typeof w.confidence === "number" ? w.confidence : 0,
+      bbox: { x0: b.x0, y0: b.y0, x1: b.x1, y1: b.y1 } });
+  }
+  function walk(node) {
+    if (!node || typeof node !== "object") return;
+    if (Array.isArray(node.words) && node.words.length &&
+        node.words[0] && node.words[0].bbox && !node.words[0].lines) node.words.forEach(add);
+    ["blocks", "paragraphs", "lines"].forEach(function (k) {
+      if (Array.isArray(node[k])) node[k].forEach(walk);
+    });
+  }
+  if (data) walk(data);
+  return out;
+}
+
+/* Reading order: group into lines by vertical overlap, left-to-right inside. */
+function normalizeWords(data) {
+  var words = collectRawWords(data).slice();
+  words.sort(function (a, b) {
+    var ay = (a.bbox.y0 + a.bbox.y1) / 2, by = (b.bbox.y0 + b.bbox.y1) / 2;
+    return ay - by || a.bbox.x0 - b.bbox.x0;
+  });
+  var lines = [];
+  words.forEach(function (w) {
+    var cy = (w.bbox.y0 + w.bbox.y1) / 2, h = w.bbox.y1 - w.bbox.y0, placed = null;
+    for (var i = 0; i < lines.length; i++) {
+      var L = lines[i];
+      if (Math.abs(cy - L.cy) <= Math.max(h, L.h) * 0.6) { placed = L; break; }
+    }
+    if (!placed) { placed = { cy: cy, h: h, words: [] }; lines.push(placed); }
+    placed.words.push(w);
+    placed.cy = (placed.cy * (placed.words.length - 1) + cy) / placed.words.length;
+    placed.h = Math.max(placed.h, h);
+  });
+  lines.sort(function (a, b) { return a.cy - b.cy; });
+  var out = [];
+  lines.forEach(function (L, li) {
+    L.words.sort(function (a, b) { return a.bbox.x0 - b.bbox.x0; });
+    L.words.forEach(function (w) { w.id = out.length; w.line = li; out.push(w); });
+  });
+  return out;
+}
+
+/* Map an OCR-image box onto the displayed element, honouring object-fit.
+   cover: scale to fill, centre-crop overflow. contain: letterbox. */
+function mapBoxToDisplay(box, srcW, srcH, dispW, dispH, fit) {
+  if (!srcW || !srcH || !dispW || !dispH) return null;
+  var scale = fit === "contain" ? Math.min(dispW / srcW, dispH / srcH)
+                                : Math.max(dispW / srcW, dispH / srcH);
+  var offX = (dispW - srcW * scale) / 2, offY = (dispH - srcH * scale) / 2;
+  var left = box.x0 * scale + offX, top = box.y0 * scale + offY;
+  var width = (box.x1 - box.x0) * scale, height = (box.y1 - box.y0) * scale;
+  var visible = left + width > 0 && top + height > 0 && left < dispW && top < dispH;
+  return { left: left, top: top, width: width, height: height, scale: scale, visible: visible };
+}
+
+function isLowConfidence(conf) { return typeof conf === "number" && conf < 70; }
+
+/* Inclusive id range in reading order (drag either direction). */
+function rangeIds(a, b) {
+  var lo = Math.min(a, b), hi = Math.max(a, b), out = [];
+  for (var i = lo; i <= hi; i++) out.push(i);
+  return out;
+}
+
+/* Selected words -> text, newline where the line changes. */
+function selectionText(words, ids) {
+  var set = {};
+  (ids || []).forEach(function (id) { set[id] = 1; });
+  var picked = (words || []).filter(function (w) { return set[w.id]; });
+  var out = "", lastLine = null;
+  picked.forEach(function (w) {
+    if (lastLine === null) out = w.text;
+    else out += (w.line !== lastLine ? "\n" : " ") + w.text;
+    lastLine = w.line;
+  });
+  return out;
+}
+
+function allWordsText(words) {
+  return selectionText(words, (words || []).map(function (w) { return w.id; }));
+}
+
+/* 0..1 similarity of two reads — used for the honest steady/scanning status. */
+function textSimilarity(a, b) {
+  var A = String(a || "").toLowerCase().split(/\s+/).filter(Boolean);
+  var B = String(b || "").toLowerCase().split(/\s+/).filter(Boolean);
+  if (!A.length || !B.length) return 0;
+  var set = {}; A.forEach(function (w) { set[w] = 1; });
+  var hit = B.filter(function (w) { return set[w]; }).length;
+  return hit / Math.max(A.length, B.length);
+}
+
+/* Nearest word id to a display point (expanded hit area), or -1. */
+function nearestWordId(displayBoxes, x, y, pad) {
+  pad = pad == null ? 14 : pad;
+  var best = -1, bestD = Infinity;
+  (displayBoxes || []).forEach(function (d) {
+    if (!d || !d.visible) return;
+    var dx = x < d.left ? d.left - x : x > d.left + d.width ? x - (d.left + d.width) : 0;
+    var dy = y < d.top ? d.top - y : y > d.top + d.height ? y - (d.top + d.height) : 0;
+    var dist = Math.hypot(dx, dy);
+    if (dist <= pad && dist < bestD) { bestD = dist; best = d.id; }
+  });
+  return best;
+}
+
 if (typeof module !== "undefined" && module.exports) {
   module.exports = { MODES: MODES, cleanText: cleanText, wordCount: wordCount,
-    findContacts: findContacts, pickBetter: pickBetter, fracToSource: fracToSource };
+    findContacts: findContacts, pickBetter: pickBetter, fracToSource: fracToSource,
+    collectRawWords: collectRawWords, normalizeWords: normalizeWords,
+    mapBoxToDisplay: mapBoxToDisplay, isLowConfidence: isLowConfidence,
+    rangeIds: rangeIds, selectionText: selectionText, allWordsText: allWordsText,
+    textSimilarity: textSimilarity, nearestWordId: nearestWordId };
 }
 
 /* ---------- browser app ---------- */
@@ -345,72 +469,303 @@ if (typeof module !== "undefined" && module.exports) {
     $("btnScan").disabled = false;
   }
 
-  /* ---------- live camera scan ---------- */
-  var live = { stream: null, timer: null, busy: false, text: "", confidence: 0 };
+  /* ---------- live camera: selectable text overlay (v3) ----------
+     Owner idea 2026-12-24: the camera reads what you point at, nothing is
+     copied for you — press and hold a word, drag to select exactly what you
+     trust, then copy. OCR still runs underneath (that is how the words are
+     found), but you verify every word in place before it goes anywhere. */
+  var live = { stream: null, timer: null, busy: false, text: "", confidence: 0,
+    words: [], srcW: 0, srcH: 0, selected: [], frozen: false, lastText: "" };
 
   function liveStatus(msg, iconName) {
     $("liveStatus").innerHTML = msg ? IC.icon(iconName || "video", 16) + "<span>" + esc(msg) + "</span>" : "";
   }
 
+  function paintWords() {
+    var overlay = $("wordOverlay"), wrap = $("liveWrap");
+    overlay.innerHTML = "";
+    var dw = wrap.clientWidth, dh = wrap.clientHeight;
+    if (!dw || !dh || !live.words.length) { updateSelBar(); return; }
+    var style = $("liveStyleSel").value;
+    live.displayBoxes = live.words.map(function (w) {
+      var d = mapBoxToDisplay(w.bbox, live.srcW, live.srcH, dw, dh, "cover");
+      if (d) d.id = w.id;
+      return d;
+    });
+    live.words.forEach(function (w, i) {
+      var d = live.displayBoxes[i];
+      if (!d || !d.visible) return;
+      var el = document.createElement("div");
+      el.className = "word-box style-" + style +
+        (isLowConfidence(w.confidence) ? " low" : "") +
+        (live.selected.indexOf(w.id) >= 0 ? " selected" : "");
+      el.dataset.id = w.id;
+      el.setAttribute("role", "button");
+      el.setAttribute("tabindex", "0");
+      el.setAttribute("aria-label", w.text + (isLowConfidence(w.confidence)
+        ? " (uncertain read, " + Math.round(w.confidence) + "% confidence)" : ""));
+      el.title = w.text + " · " + Math.round(w.confidence) + "%";
+      el.style.left = d.left + "px"; el.style.top = d.top + "px";
+      el.style.width = Math.max(10, d.width) + "px";
+      el.style.height = Math.max(14, d.height) + "px";
+      var tag = document.createElement("span");
+      tag.className = "word-tag"; tag.textContent = w.text;
+      el.appendChild(tag);
+      overlay.appendChild(el);
+    });
+    updateSelBar();
+  }
+
+  function setSelected(ids) {
+    live.selected = ids.slice();
+    document.querySelectorAll("#wordOverlay .word-box").forEach(function (el) {
+      el.classList.toggle("selected", live.selected.indexOf(+el.dataset.id) >= 0);
+    });
+    updateSelBar();
+  }
+
+  function updateSelBar() {
+    var bar = $("selBar"), n = live.selected.length;
+    bar.style.display = live.words.length ? "block" : "none";
+    var text = selectionText(live.words, live.selected);
+    $("selInfo").innerHTML = IC.icon("highlighter", 16) + "<span>" +
+      esc(n ? n + (n === 1 ? " word" : " words") + " selected" :
+        live.words.length + " words found — press and hold a word, drag to select") + "</span>";
+    $("selPreview").textContent = text;
+    $("selPreview").style.display = text ? "block" : "none";
+    ["btnSelCopy", "btnSelSpeak", "btnSelShare", "btnSelClear"].forEach(function (id) {
+      $(id).disabled = !n;
+    });
+    $("btnCopyAll").disabled = !live.words.length;
+  }
+
+  async function copyText(text, btn) {
+    if (!text) return false;
+    try { await navigator.clipboard.writeText(text); }
+    catch (e) {
+      var ta = document.createElement("textarea");
+      ta.value = text; document.body.appendChild(ta);
+      ta.select(); try { document.execCommand("copy"); } catch (e2) {}
+      ta.remove();
+    }
+    if (btn) {
+      var old = btn.innerHTML;
+      btn.classList.add("copied");
+      btn.innerHTML = IC.icon("check", 18) + '<span class="btn-label">Copied</span>';
+      setTimeout(function () { btn.classList.remove("copied"); btn.innerHTML = old; }, 1600);
+    }
+    return true;
+  }
+
+  function speakText(text) {
+    if (!text || !("speechSynthesis" in window)) return;
+    if (speechSynthesis.speaking) { speechSynthesis.cancel(); return; }
+    speechSynthesis.speak(new SpeechSynthesisUtterance(text.slice(0, 1200)));
+  }
+
+  /* Freeze the current frame so boxes stop moving while you select. */
+  function freezeFrame(auto) {
+    var video = $("liveVideo"), cv = $("freezeCanvas");
+    if (video.videoWidth) {
+      cv.width = video.videoWidth; cv.height = video.videoHeight;
+      cv.getContext("2d").drawImage(video, 0, 0);
+      cv.style.display = "block";
+    }
+    live.frozen = true;
+    if (live.timer) { clearTimeout(live.timer); live.timer = null; }
+    $("btnFreeze").innerHTML = IC.icon("play", 18) + '<span class="btn-label">Resume live</span>';
+    liveStatus(auto ? "Frozen so the words hold still — drag to select, then Copy."
+                    : "Frozen. Select the words you want, or resume live.", "pause");
+  }
+
+  function resumeLive() {
+    $("freezeCanvas").style.display = "none";
+    live.frozen = false;
+    $("btnFreeze").innerHTML = IC.icon("pause", 18) + '<span class="btn-label">Freeze frame</span>';
+    liveStatus("Scanning… point at printed text and hold steady.");
+    scheduleLive(300);
+  }
+
+  function scheduleLive(delay) {
+    if (!live.stream || live.frozen) return;
+    if (live.timer) clearTimeout(live.timer);
+    live.timer = setTimeout(liveTick, delay == null ? 1400 : delay);
+  }
+
   async function liveTick() {
-    if (!live.stream || live.busy) return;
+    if (!live.stream || live.busy || live.frozen) return;
     var video = $("liveVideo");
-    if (video.readyState < 2 || !video.videoWidth) return;
+    if (video.readyState < 2 || !video.videoWidth) { scheduleLive(600); return; }
     live.busy = true;
+    liveStatus("Scanning…");
     try {
       var vw = video.videoWidth, vh = video.videoHeight;
+      var scale = Math.min(1, 1280 / Math.max(vw, vh));
       var c = document.createElement("canvas");
-      c.width = Math.round(vw * 0.8); c.height = Math.round(vh * 0.56);
-      c.getContext("2d").drawImage(video, vw * 0.1, vh * 0.22, vw * 0.8, vh * 0.56, 0, 0, c.width, c.height);
-      var res = await runOcr(preprocess(c, "document"));
-      var text = cleanText(res.data.text);
-      if (text && text !== live.text) {
+      c.width = Math.round(vw * scale); c.height = Math.round(vh * scale);
+      c.getContext("2d").drawImage(video, 0, 0, c.width, c.height);
+      var processed = preprocess(c, "document");
+      var res = await runOcr(processed);
+      if (!live.frozen && live.stream) {
+        var words = normalizeWords(res.data);
+        var text = words.length ? allWordsText(words) : cleanText(res.data.text);
+        live.words = words;
+        live.srcW = processed.width; live.srcH = processed.height;
         live.text = text;
         live.confidence = res.data.confidence || 0;
+        if (live.selected.length && !words.length) live.selected = [];
+        paintWords();
         var box = $("liveText");
-        box.style.display = "block";
+        box.style.display = text ? "block" : "none";
         box.textContent = text;
-        liveStatus("Reading live — hold steady, or tap “Use this text”.");
-      } else if (!text) {
-        liveStatus("Looking… aim the box at printed text and hold steady.");
+        if (!words.length) {
+          liveStatus("Looking… no words yet. Get closer, add light, hold steady.");
+        } else if (textSimilarity(text, live.lastText) > 0.75) {
+          liveStatus("Steady — press and hold a word to select it.", "checkCircle");
+        } else {
+          liveStatus("Words found — hold steady a moment for a cleaner read.");
+        }
+        live.lastText = text;
       }
     } catch (e) { /* keep the loop alive */ }
     live.busy = false;
+    scheduleLive();
   }
 
   async function startLive() {
     if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
-      liveStatus("Live camera is not available in this browser — you can still pick a photo instead.");
+      liveStatus("Live camera is not available in this browser — pick a photo above instead, it reads the same way.", "info");
+      $("btnPick").focus();
       return;
     }
     try {
       live.stream = await navigator.mediaDevices.getUserMedia({
-        video: { facingMode: "environment" }, audio: false
+        video: { facingMode: "environment", width: { ideal: 1920 }, height: { ideal: 1080 } },
+        audio: false
       });
     } catch (e) {
-      if (e && e.name === "NotAllowedError") liveStatus("Camera permission was denied — you can still pick a photo instead.");
-      else if (e && e.name === "NotFoundError") liveStatus("No camera found on this device — you can still pick a photo instead.");
-      else liveStatus("The camera could not be started — you can still pick a photo instead.");
+      if (e && e.name === "NotAllowedError") liveStatus("Camera permission was denied — pick a photo above instead, it reads the same way.", "info");
+      else if (e && e.name === "NotFoundError") liveStatus("No camera found on this device — pick a photo above instead.", "info");
+      else liveStatus("The camera could not be started — pick a photo above instead.", "info");
+      $("btnPick").focus();
       return;
     }
     $("liveVideo").srcObject = live.stream;
     $("liveWrap").style.display = "block";
     $("liveRow").style.display = "flex";
+    $("liveOpts").style.display = "flex";
     $("btnLive").disabled = true;
+    live.frozen = false; live.selected = []; live.words = []; live.lastText = "";
     liveStatus("Loading the reading engine (first time only)…");
     getWorker().then(function () {
-      liveStatus("Looking… aim the box at printed text and hold steady.");
-      live.timer = setInterval(liveTick, 2400);
-    }).catch(function (e) { liveStatus(e.message); stopLive(); });
+      liveStatus("Scanning… point at printed text and hold steady.");
+      scheduleLive(400);
+    }).catch(function (e) { liveStatus(e.message, "info"); stopLive(); });
   }
 
   function stopLive() {
-    if (live.timer) { clearInterval(live.timer); live.timer = null; }
+    if (live.timer) { clearTimeout(live.timer); live.timer = null; }
     if (live.stream) { live.stream.getTracks().forEach(function (t) { t.stop(); }); live.stream = null; }
+    live.frozen = false; live.words = []; live.selected = [];
+    $("freezeCanvas").style.display = "none";
+    $("wordOverlay").innerHTML = "";
     $("liveWrap").style.display = "none";
     $("liveRow").style.display = "none";
+    $("liveOpts").style.display = "none";
+    $("selBar").style.display = "none";
     $("btnLive").disabled = false;
   }
+
+  /* Press-hold + drag selection (touch and mouse), tap = single word.
+     Holding freezes the frame first so the boxes cannot drift mid-drag. */
+  (function initSelection() {
+    var overlay = $("wordOverlay"), press = null;
+    function wordAt(e) {
+      var r = $("liveWrap").getBoundingClientRect();
+      return nearestWordId(live.displayBoxes || [], e.clientX - r.left, e.clientY - r.top, 18);
+    }
+    function activate() {
+      if (!press || press.active || press.anchor < 0) return;
+      press.active = true;
+      if (live.stream && !live.frozen) freezeFrame(true);
+      if (navigator.vibrate) navigator.vibrate(12);
+      setSelected([press.anchor]);
+    }
+    overlay.addEventListener("pointerdown", function (e) {
+      var id = wordAt(e);
+      press = { anchor: id, x: e.clientX, y: e.clientY, t: Date.now(), active: false,
+        timer: setTimeout(activate, 260) };
+      try { overlay.setPointerCapture(e.pointerId); } catch (err) {}
+      e.preventDefault();
+    });
+    overlay.addEventListener("pointermove", function (e) {
+      if (!press) return;
+      var moved = Math.hypot(e.clientX - press.x, e.clientY - press.y);
+      if (!press.active && moved > 14 && press.anchor >= 0) activate();
+      if (press.active) {
+        var id = wordAt(e);
+        if (id >= 0) setSelected(rangeIds(press.anchor, id));
+      }
+    });
+    function endPress(e) {
+      if (!press) return;
+      clearTimeout(press.timer);
+      var quick = Date.now() - press.t < 260 &&
+        Math.hypot(e.clientX - press.x, e.clientY - press.y) <= 14;
+      if (!press.active && quick) {
+        if (press.anchor >= 0) setSelected([press.anchor]);
+        else setSelected([]);
+      }
+      press = null;
+    }
+    overlay.addEventListener("pointerup", endPress);
+    overlay.addEventListener("pointercancel", function () {
+      if (press) clearTimeout(press.timer);
+      press = null;
+    });
+    overlay.addEventListener("keydown", function (e) {
+      var el = e.target.closest ? e.target.closest(".word-box") : null;
+      if (el && (e.key === "Enter" || e.key === " ")) {
+        e.preventDefault();
+        setSelected([+el.dataset.id]);
+      }
+    });
+    window.addEventListener("resize", function () { if (live.words.length) paintWords(); });
+  })();
+
+  /* Test hook: fixture words over a synthetic page (browser tests). */
+  window.__tlLive = {
+    showFixture: function (words, srcW, srcH, dataUrl) {
+      $("liveWrap").style.display = "block";
+      $("liveRow").style.display = "flex";
+      $("liveOpts").style.display = "flex";
+      if (dataUrl) {
+        var img = new Image();
+        img.onload = function () {
+          var cv = $("freezeCanvas");
+          cv.width = img.naturalWidth; cv.height = img.naturalHeight;
+          cv.getContext("2d").drawImage(img, 0, 0);
+          cv.style.display = "block";
+          live.words = normalizeWords({ words: words });
+          live.srcW = srcW; live.srcH = srcH;
+          live.text = allWordsText(live.words);
+          live.selected = []; live.frozen = true;
+          paintWords();
+        };
+        img.src = dataUrl;
+      } else {
+        live.words = normalizeWords({ words: words });
+        live.srcW = srcW; live.srcH = srcH;
+        live.text = allWordsText(live.words);
+        live.selected = []; live.frozen = true;
+        paintWords();
+      }
+    },
+    getSelection: function () {
+      return { ids: live.selected.slice(), text: selectionText(live.words, live.selected),
+        words: live.words.length };
+    }
+  };
 
   /* ---------- wiring ---------- */
   var fileInput = $("fileInput");
@@ -437,8 +792,22 @@ if (typeof module !== "undefined" && module.exports) {
   $("btnCropReset").onclick = resetCrop;
   $("btnLive").onclick = startLive;
   $("btnStopLive").onclick = function () { stopLive(); liveStatus("Camera stopped."); };
+  $("btnFreeze").onclick = function () { live.frozen ? resumeLive() : freezeFrame(false); };
+  $("btnCopyAll").onclick = function () { copyText(allWordsText(live.words) || live.text, $("btnCopyAll")); };
+  $("btnSelCopy").onclick = function () { copyText(selectionText(live.words, live.selected), $("btnSelCopy")); };
+  $("btnSelSpeak").onclick = function () { speakText(selectionText(live.words, live.selected)); };
+  $("btnSelClear").onclick = function () { setSelected([]); };
+  $("btnSelShare").onclick = async function () {
+    var text = selectionText(live.words, live.selected);
+    if (!text) return;
+    if (navigator.share) { try { await navigator.share({ text: text }); return; } catch (e) {} }
+    copyText(text, $("btnSelShare"));
+    liveStatus("Sharing is not available here — selection copied instead.", "info");
+  };
+  $("liveStyleSel").addEventListener("change", paintWords);
   $("btnUseLive").onclick = function () {
-    if (live.text) { showResult(live.text, true, live.confidence); stopLive(); liveStatus("Saved below.", "checkCircle"); }
+    var chosen = live.selected.length ? selectionText(live.words, live.selected) : live.text;
+    if (chosen) { showResult(chosen, true, live.confidence); stopLive(); liveStatus("Saved below.", "checkCircle"); }
   };
   $("btnCopy").onclick = async function () {
     var t = $("result").value;
